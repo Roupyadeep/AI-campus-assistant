@@ -187,6 +187,7 @@
 
     .primary-button:hover { background: var(--green-deep); box-shadow: 0 6px 16px rgba(36, 88, 68, .18); transform: translateY(-1px); }
     .primary-button:active, .clear-button:active { transform: translateY(1px); }
+    .primary-button:disabled { cursor: wait; opacity: .7; transform: none; }
 
     .clear-button {
       padding: 0 16px;
@@ -278,6 +279,7 @@
 
     .turn-question, .turn-answer { margin: 0; color: #35443a; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
     .turn-answer { color: #68736b; }
+    .turn-answer { white-space: pre-line; }
 
     .turn-label {
       display: block;
@@ -325,7 +327,7 @@
       <div class="brand-mark" aria-hidden="true">C</div>
       <div class="brand-name">Campus Query Desk</div>
     </div>
-    <div class="local-status"><span class="status-dot" aria-hidden="true"></span> Runs in your browser</div>
+    <div class="local-status"><span class="status-dot" aria-hidden="true"></span> Runs locally</div>
   </header>
 
   <main>
@@ -355,52 +357,19 @@
             </button>
             <button class="clear-button" type="button" id="clear-button">Clear</button>
           </div>
-          <input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.doc,.docx,.csv,application/pdf,image/*,text/plain" multiple hidden>
+          <input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.docx,.csv,application/pdf,image/*,text/plain" multiple hidden>
           <div class="attachment-list" id="attachment-list" aria-live="polite"></div>
-          <p class="attachment-note" id="attachment-note">Drop images or documents here, or attach with the paperclip. Files stay local to this browser.</p>
+          <p class="attachment-note" id="attachment-note" aria-live="polite">Drop a PDF, image, TXT, DOCX, or CSV here. Files are processed locally.</p>
         </form>
         <div class="result-content" id="result-content" aria-live="polite" aria-atomic="true">
           <p class="answer-copy" id="answer-copy"></p>
         </div>
       </div>
     </section>
-    <p class="footer-note">Your query stays on this device. No data is sent to a server.</p>
+    <p class="footer-note">Your query and files are processed by the local app on this device, not sent to an external server.</p>
   </main>
 
   <script>
-    const intentDetails = {
-      exam: {
-        label: "Exam",
-        answer: "Your exam schedule, dates, and seating arrangements are available on the university's academic portal.",
-        terms: ["exam", "exams", "examination", "examinations", "midterm", "finals", "test date", "seating arrangement", "hall ticket"]
-      },
-      events: {
-        label: "Events",
-        answer: "Information about upcoming events, hackathons, and seminars can be found on the campus notice board.",
-        terms: ["event", "events", "hackathon", "seminar", "expo", "fest", "workshop", "alumni talk", "notice board"]
-      },
-      timetable: {
-        label: "Timetable",
-        answer: "You can check your daily class timetable and room locations in your student dashboard.",
-        terms: ["timetable", "class today", "classes today", "class schedule", "lecture", "lectures", "period", "room location", "class timings"]
-      },
-      facilities: {
-        label: "Facilities",
-        answer: "The library is open 8 AM to 8 PM. The medical center, cafeteria, and placement cell are in the main campus block.",
-        terms: ["library", "cafeteria", "canteen", "medical center", "medical centre", "placement cell", "campus facilities", "opening hours", "closing time"]
-      },
-      student_info: {
-        label: "Student info",
-        answer: "You can view your current semester, department, and ID details via your student profile page.",
-        terms: ["department", "semester", "student id", "student profile", "my profile", "enrollment", "enrolment", "my details"]
-      },
-      faculty: {
-        label: "Faculty",
-        answer: "You can find your professors' contact details and consultation hours in the staff directory.",
-        terms: ["professor", "professors", "faculty", "faculties", "staff directory", "consultation hours", "office hours", "instructor", "teacher"]
-      }
-    };
-
     const queryInput = document.querySelector("#query-input");
     const queryForm = document.querySelector("#query-form");
     const characterCount = document.querySelector("#character-count");
@@ -410,22 +379,6 @@
     const attachmentList = document.querySelector("#attachment-list");
     const attachments = new Map();
     let nextAttachmentId = 0;
-
-    function classify(query) {
-      const normalized = query.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-      const scores = Object.fromEntries(Object.keys(intentDetails).map((intent) => [intent, 0]));
-
-      for (const [intent, details] of Object.entries(intentDetails)) {
-        for (const term of details.terms) {
-          if (normalized.includes(term)) {
-            scores[intent] += term.includes(" ") ? 2 : 1;
-          }
-        }
-      }
-
-      const ranked = Object.entries(scores).sort((left, right) => right[1] - left[1]);
-      return ranked[0][1] > 0 ? ranked[0][0] : null;
-    }
 
     function appendConversationTurn(query, answer, attachedFiles) {
       const turn = document.createElement("article");
@@ -463,14 +416,21 @@
     }
 
     function addFiles(files) {
-      const supported = /\.(pdf|png|jpe?g|webp|gif|txt|docx?|csv)$/i;
+      const supported = /\.(pdf|png|jpe?g|webp|gif|txt|docx|csv)$/i;
+      const rejected = [];
       for (const file of files) {
-        if (!supported.test(file.name)) continue;
+        if (!supported.test(file.name)) {
+          rejected.push(file.name);
+          continue;
+        }
         const id = nextAttachmentId++;
         const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
         attachments.set(id, { file, previewUrl });
       }
       renderAttachments();
+      document.querySelector("#attachment-note").textContent = rejected.length
+        ? `Unsupported file type: ${rejected.join(", ")}. Use PDF, image, TXT, DOCX, or CSV.`
+        : "Drop a PDF, image, TXT, DOCX, or CSV here. Files are processed locally.";
     }
 
     function renderAttachments() {
@@ -530,7 +490,7 @@
       characterCount.textContent = `${queryInput.value.length} / 400`;
     });
 
-    queryForm.addEventListener("submit", (event) => {
+    queryForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       const query = queryInput.value.trim();
       const attachedFiles = Array.from(attachments.values(), (attachment) => attachment.file);
@@ -539,17 +499,35 @@
         return;
       }
 
-      const intent = classify(query);
-      const answer = query
-        ? intent
-          ? intentDetails[intent].answer
-          : "I couldn't find a matching campus answer. Try asking about exams, events, your timetable, facilities, student information, or faculty."
-        : "Your file is attached on this device, but this browser-only demo can't read its contents. Add a text question to get a campus answer.";
-      appendConversationTurn(query, answer, attachedFiles);
-      queryInput.value = "";
-      characterCount.textContent = "0 / 400";
-      clearAttachments();
-      queryInput.focus();
+      const submitButton = queryForm.querySelector('button[type="submit"]');
+      const originalButtonContent = submitButton.innerHTML;
+      submitButton.disabled = true;
+      submitButton.textContent = "Analyzing...";
+
+      try {
+        const formData = new FormData();
+        formData.append("query", query);
+        for (const file of attachedFiles) formData.append("files", file);
+
+        const response = await fetch("/api/analyze", { method: "POST", body: formData });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "The local app could not analyze this request.");
+
+        appendConversationTurn(query, result.answer, attachedFiles);
+        queryInput.value = "";
+        characterCount.textContent = "0 / 400";
+        clearAttachments();
+        queryInput.focus();
+      } catch (error) {
+        appendConversationTurn(
+          query,
+          `Analysis failed: ${error.message} Your question and files are still attached so you can retry.`,
+          attachedFiles
+        );
+      } finally {
+        submitButton.disabled = false;
+        submitButton.innerHTML = originalButtonContent;
+      }
     });
 
     document.querySelector("#attach-button").addEventListener("click", () => fileInput.click());
